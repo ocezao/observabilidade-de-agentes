@@ -168,8 +168,7 @@ func ProcessHook(cfg Config, data map[string]interface{}) (map[string]interface{
 		StatusCode:   tracepb.Status_STATUS_CODE_OK,
 	}
 
-	addCommonAttributes(&span, data, hookEvent, conversationID, generationID, parentSpanID)
-	addEventSpecificAttributes(&span, cfg, hookEvent, data)
+	addHookAttributes(&span, cfg, data, hookEvent, conversationID, generationID, parentSpanID)
 
 	response := generateResponse(agent, hookEvent)
 	if perm, ok := response["permission"]; ok {
@@ -238,6 +237,15 @@ func resolveSpanIDs(ctxMgr *ContextManager, parent *ParentRef, hookEvent, conver
 		return *sessionTraceID, spanID, &psid, nil
 	}
 	return parent.TraceID, spanID, &psid, nil
+}
+
+// Apply privacy settings before deriving either common or event-specific fields.
+func addHookAttributes(span *Span, cfg Config, data map[string]interface{}, event, conversationID, generationID string, parent *[8]byte) {
+	if cfg.MaskPrompts {
+		data = MaskSensitiveData(data)
+	}
+	addCommonAttributes(span, data, event, conversationID, generationID, parent)
+	addEventSpecificAttributes(span, cfg, event, data)
 }
 
 func addCommonAttributes(span *Span, data map[string]interface{}, hookEvent, conversationID, generationID string, parentSpanID *[8]byte) {

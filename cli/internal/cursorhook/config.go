@@ -69,7 +69,7 @@ func fromEnv() Config {
 		ServiceName: serviceName,
 		Insecure:    insecure == "" || strings.EqualFold(insecure, "true"),
 		Headers:     parseHeaders(os.Getenv("OTEL_EXPORTER_OTLP_HEADERS")),
-		MaskPrompts: strings.EqualFold(os.Getenv("CURSOR_OTEL_MASK_PROMPTS"), "true"),
+		MaskPrompts: !strings.EqualFold(os.Getenv("CURSOR_OTEL_MASK_PROMPTS"), "false"),
 		Timeout:     timeout,
 		Protocol:    normalizeProtocol(os.Getenv("OTEL_EXPORTER_OTLP_PROTOCOL")),
 	}
@@ -148,7 +148,7 @@ func fromFile(path string) (Config, error) {
 		ServiceName: serviceName,
 		Insecure:    asBool(raw.Insecure, true),
 		Headers:     headers,
-		MaskPrompts: asBool(raw.MaskPrompts, false),
+		MaskPrompts: asBool(raw.MaskPrompts, true),
 		Timeout:     asInt(raw.Timeout, 30),
 		Protocol:    normalizeProtocol(raw.Protocol),
 	}, nil

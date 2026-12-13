@@ -17,12 +17,7 @@ func jsonStr(v interface{}) string {
 // addEventSpecificAttributes mirrors Python's _add_event_specific_attributes:
 // per-event-type GenAI/LangSmith attributes, with prompt/tool content masked
 // when cfg.MaskPrompts is set.
-func addEventSpecificAttributes(span *Span, cfg Config, event string, raw map[string]interface{}) {
-	data := raw
-	if cfg.MaskPrompts {
-		data = MaskSensitiveData(raw)
-	}
-
+func addEventSpecificAttributes(span *Span, cfg Config, event string, data map[string]interface{}) {
 	span.Attributes["gen_ai.operation.name"] = mapEventToOperation(event)
 	span.Attributes["langsmith.span.kind"] = mapEventToSpanKind(event)
 
@@ -110,7 +105,7 @@ func addEventSpecificAttributes(span *Span, cfg Config, event string, raw map[st
 		}
 
 	case "beforeSubmitPrompt":
-		if prompt, ok := raw["prompt"].(string); ok {
+		if prompt, ok := data["prompt"].(string); ok {
 			span.Attributes["gen_ai.prompt.0.role"] = "user"
 			if cfg.MaskPrompts {
 				span.Attributes["gen_ai.prompt.0.content"] = "[MASKED]"
@@ -168,5 +163,8 @@ func addEventSpecificAttributes(span *Span, cfg Config, event string, raw map[st
 		}
 	}
 
-	span.Attributes["langsmith.metadata.raw_event"] = jsonStr(data)
+	// Unknown event fields may carry credentials, headers or entire documents.
+	if !cfg.MaskPrompts {
+		span.Attributes["langsmith.metadata.raw_event"] = jsonStr(data)
+	}
 }

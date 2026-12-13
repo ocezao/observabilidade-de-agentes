@@ -5,6 +5,7 @@ import "regexp"
 var sensitiveFields = []string{
 	"prompt", "user_message", "agent_message", "tool_input", "tool_output",
 	"mcp_input", "command", "file_path", "edits", "transcript_path",
+	"error", "error_message", "message", "subagent_task", "cwd",
 }
 
 var pathPatterns = []*regexp.Regexp{

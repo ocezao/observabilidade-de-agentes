@@ -413,7 +413,7 @@ func connectHookAgent(agent agents.HookAgent, endpoint string, yamlConfig map[st
 
 	maskPrompts, err := config.Resolve("connect.mask_prompts", (*bool)(nil), yamlConfig, func() (bool, error) {
 		var v bool
-		err := survey.AskOne(&survey.Confirm{Message: "Mask prompts/file paths/emails? (privacy)", Default: false}, &v)
+		err := survey.AskOne(&survey.Confirm{Message: "Mask prompts/file paths/emails? (privacy)", Default: true}, &v)
 		return v, err
 	}, nonInteractive, boolPtr(false))
 	if err != nil {
@@ -523,7 +523,7 @@ func connectOpenCode(endpoint string, yamlConfig map[string]interface{}, nonInte
 
 	maskPrompts, err := config.Resolve("connect.mask_prompts", (*bool)(nil), yamlConfig, func() (bool, error) {
 		var v bool
-		err := survey.AskOne(&survey.Confirm{Message: "Mask prompts/file paths/emails? (privacy)", Default: false}, &v)
+		err := survey.AskOne(&survey.Confirm{Message: "Mask prompts/file paths/emails? (privacy)", Default: true}, &v)
 		return v, err
 	}, nonInteractive, boolPtr(false))
 	if err != nil {

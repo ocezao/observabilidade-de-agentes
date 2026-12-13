@@ -12,7 +12,7 @@ import (
 func main() {
 	root := &cobra.Command{
 		Use:   "agentobs",
-		Short: "Install, connect, and export telemetry for AI coding agents",
+		Short: "Observabilidade de agentes de IA com OpenTelemetry",
 	}
 
 	root.AddCommand(commands.InstallCmd())
