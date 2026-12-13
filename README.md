@@ -1,88 +1,71 @@
-# agent-observability
+# Observabilidade de agentes
 
-**Datadog for AI coding agents.** Open-source, self-hosted telemetry for Claude Code, Gemini CLI, Cursor, GitHub Copilot coding agent, Codex, and OpenCode: token usage, cost, tool activity, sessions, and (for the first time across tools that were never designed to be compared) one dashboard that ranks them against each other.
+Uma chamada de ferramenta pode falhar e ainda deixar um rastro útil para diagnóstico sem gravar a pergunta do usuário, os parâmetros da ferramenta ou a mensagem de erro integral. Este projeto instrumenta eventos de agentes de programação e reúne telemetria em uma pilha local.
 
-Every agent, every session, every dollar spent, in your own Grafana, on your own infra, in about two minutes.
+## Arquitetura
 
-## Why this exists
+A CLI em Go converte eventos de hooks em spans OTLP. O OpenTelemetry Collector encaminha métricas para o Prometheus e grava logs e traces no ClickHouse. O Grafana consulta essas bases. Os painéis em [grafana/dashboards](grafana/dashboards) cobrem sessões, sequência de eventos, consumo de tokens e traces do Cursor.
 
-Claude Code and Gemini CLI ship native OpenTelemetry. Cursor doesn't. Every other project in this space picks one vendor and stops there. This one doesn't: it's a vendor-neutral pipeline (OTel Collector → Prometheus + ClickHouse → Grafana) with a bundled hook shim for agents that need one, so you get one pane of glass regardless of which tool your team actually uses, including the ones that don't play nice with OTel out of the box.
-
-## Features
-
-- **`agentobs`**: a single Go binary, installable via one `curl | sh` (prebuilt releases) or `go build` from source. Install the stack, wire up an agent, export data, check health. No Python venvs, no Node, no separate services to babysit.
-- **Any OTel-emitting tool works via config, not code.** Claude Code and Gemini CLI ship as declarative specs (`cli/internal/agents/builtin.yaml`); add your own tool the same way in `~/.config/agentobs/agents.yaml` -- `agentobs agents list` shows everything registered.
-- **Cursor, GitHub Copilot coding agent, Codex, and OpenCode supported despite none of them having native OTel**: a from-scratch Go hook-processing pipeline that normalizes each tool's own hook event vocabulary (camelCase for Cursor/Copilot, PascalCase for Codex/OpenCode) onto one shared span model, no reliance on any external package.
-- **Agent Leaderboard + Session Timeline dashboards**: the actual innovation, real cross-agent views built on `UNION` queries across ClickHouse's logs and traces tables, normalized on `ServiceName`/session id. Pick one session, see its full timeline regardless of which agent ran it. Nobody else treats "which agent" as a first-class dimension.
-- **Optional AnonaMemory push**: opt in at the end of `agentobs connect` and each project's prompts and responses become a queryable memory layer in its own AnonaMemory space, masked before they leave the machine. Syncs automatically when a Claude Code session ends. See [docs/anonamemory.md](docs/anonamemory.md).
-- **Config merges, never overwrites.** `connect` always backs up (`.bak`) before touching `hooks.json`/`settings.json`/shell rc files, and merges rather than replaces, safe to run alongside other tools that already registered hooks.
-- **Privacy**: Claude Code and Gemini CLI capture prompt text only if you opt in during `connect`. For Cursor, Copilot, Codex, and OpenCode the hook shim captures prompt text **by default** — answer yes to the mask-prompts question during `connect` to store `[MASKED]` instead.
-- 6 pre-built Grafana dashboards: Agent Leaderboard, Session Timeline, Token & Cost Usage, Session & Tool Explorer, Events Detail, Cursor Traces.
-
-## Quickstart
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/anonalabs/agent-observability/main/install.sh | sh
-
-agentobs install                    # brings up collector + prometheus + clickhouse + grafana
-agentobs connect --agent claude-code # or cursor / gemini-cli / copilot / codex / opencode
+```mermaid
+flowchart LR
+    A[Hook do agente] --> B[CLI agentobs]
+    B --> C[Mascaramento]
+    C --> D[Collector OTLP]
+    D -->|Métricas| E[Prometheus]
+    D -->|Logs e traces| F[ClickHouse]
+    E --> G[Grafana]
+    F --> G
 ```
 
-`agentobs install` needs this repo's `docker-compose.yml`, which the binary does not bundle — clone the repo and run it from there, or point at the file with `AGENTOBS_COMPOSE_FILE=/path/to/docker-compose.yml`.
+## Mudanças desta versão
 
-No Go toolchain needed -- that installs a prebuilt binary. Building from source instead:
+- O hook sanitiza os dados antes de construir atributos comuns e específicos. O caminho de transcrição, os valores de entrada e saída, o diretório de execução e o texto de falhas entram no mascaramento.
+- O modo protegido omite o evento bruto, inclusive campos adicionais de formato desconhecido. A falha de ferramenta preserva o status de erro e o nome da ferramenta para diagnóstico.
+- Novas configurações usam mascaramento por padrão. O Compose principal restringe as portas a `127.0.0.1`, desativa o administrador anônimo e exige senha para o Grafana.
 
-```bash
-cd cli && go build -o agentobs ./cmd/agentobs && cd ..
-./cli/agentobs install
+## Instalação e uso
+
+Use Go 1.25 ou superior. Execute na raiz do repositório, em um terminal POSIX.
+
+```sh
+git clone https://github.com/ocezao/observabilidade-de-agentes.git
+cd observabilidade-de-agentes/cli
+go mod download
+go mod verify
+go test -v ./internal/cursorhook
+go build -o agentobs ./cmd/agentobs
+./agentobs --help
+cd ..
 ```
 
-Then:
-- **Claude Code**: source the printed `export` lines (or let `connect` append them to your shell rc), then use `claude` as normal.
-- **Gemini CLI**: nothing else to do, `connect` already merged `~/.gemini/settings.json`.
-- **Cursor**: restart the IDE to pick up the new hooks.
-- **GitHub Copilot coding agent**: repo-scoped only (writes `.github/hooks/otel-hooks.json`), nothing else to do.
-- **Codex**: nothing else to do, `connect` enables `codex_hooks` in `~/.codex/config.toml` for you.
-- **OpenCode**: restart OpenCode to load the new plugin (global by default; see `agentobs connect --help` for project scope).
+Para iniciar a pilha, instale Docker com Compose v2. Copie `.env.example` para `.env` e preencha `GRAFANA_ADMIN_PASSWORD` com uma senha local. Na primeira inicialização, acesse o Grafana em http://localhost:3000 com o usuário `admin`.
 
-Open **http://localhost:3000** and watch the dashboards fill in as you work.
-
-## Architecture
-
-```
-Claude Code ─┐
-Gemini CLI  ─┤
-Cursor      ─┼─▶ OpenTelemetry Collector ─▶ Prometheus (metrics)
-Copilot     ─┤                            ─▶ ClickHouse (logs + traces)
-Codex       ─┤                                     │
-OpenCode    ─┘                                     ▼
-                                                 Grafana
+```sh
+docker compose config -q
+docker compose up -d
+./cli/agentobs status
 ```
 
-Full design rationale, including how to add another agent, in [docs/architecture.md](docs/architecture.md).
+Para enviar um evento sintético pelo hook, configure o ambiente do processo da CLI. O arquivo `.env` do Compose e o ambiente da CLI têm escopos diferentes.
 
-## Docs
+```sh
+export CURSOR_OTEL_MASK_PROMPTS=true
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317
+echo '{"hook_event_name":"postToolUseFailure","tool_name":"consulta","error":"exemplo"}' | ./cli/agentobs cursor-hook
+```
 
-| | |
-|---|---|
-| [docs/setup.md](docs/setup.md) | Manual (non-CLI) setup path |
-| [docs/metrics.md](docs/metrics.md) | Full Claude Code metric/event reference |
-| [docs/gemini-cli.md](docs/gemini-cli.md) | Gemini CLI telemetry reference |
-| [docs/cursor.md](docs/cursor.md) | Cursor hook shim reference |
-| [docs/other-agents.md](docs/other-agents.md) | GitHub Copilot coding agent, Codex, OpenCode, Antigravity |
-| [docs/anonamemory.md](docs/anonamemory.md) | Push prompts + responses to AnonaMemory, per project, with Stop-hook auto-sync |
-| [docs/architecture.md](docs/architecture.md) | System design + cloud export options |
-| [docs/security.md](docs/security.md) | Opt-in auth hardening (`agentobs install --secure`) |
-| [docs/alerting.md](docs/alerting.md) | Cost/rate-limit/tool-failure alert rules + webhook delivery |
-| [cli/README.md](cli/README.md) | `agentobs` CLI internals |
+Procure o evento no painel de traces. O teste automatizado verifica o código de erro e a remoção do texto sensível no span anterior à exportação.
 
-## Contributing
+## Validação e limites
 
-Issues and PRs welcome. The most valuable contributions right now:
-- Support for another agent: if it already speaks OTel, it's a `~/.config/agentobs/agents.yaml` entry, zero code (`agentobs agents list` shows what's registered). If it doesn't, it needs a hook shim like `cli/internal/cursorhook/`.
-- More Agent Leaderboard panels as more agents get connected in the wild.
-- Verifying cloud export (`agentobs install --cloud aws|gcp|azure`, see [docs/architecture.md](docs/architecture.md#cloud-export)) against a real account -- built and confirmed to start cleanly, not yet confirmed to actually deliver data.
+O build da CLI, a verificação dos módulos e os dois testes de privacidade passaram no Windows, incluindo cinco tipos de evento. A suíte completa (`go test ./...` dentro de `cli`) apresentou quatro falhas no pacote de memória relacionadas a permissões Unix, arquivo sem leitura e caminho absoluto. A CI executa essa suíte em Linux. A pilha Docker e o envio real de spans ficaram fora do ensaio local.
 
-## License
+A proteção cobre o caminho de hooks da CLI. IDs de correlação, nome do modelo e da ferramenta ainda podem identificar atividade. Revise esses campos e as políticas de retenção antes de usar dados reais. Fontes que enviam OTLP diretamente ao Collector precisam de controles próprios. Um arquivo de configuração existente pode definir `CURSOR_OTEL_MASK_PROMPTS=false` e reativar a coleta bruta.
 
-MIT, see [LICENSE](LICENSE).
+## Origem, licença e manutenção
+
+Adaptação independente de [anonalabs/agent-observability](https://github.com/anonalabs/agent-observability), a partir do [commit 15f85a9](https://github.com/anonalabs/agent-observability/commit/15f85a9fabe4df3b402f17f68576476423095702). O histórico da branch de origem e o aviso de copyright de Anona Labs estão preservados. Distribuição sob a [licença MIT](LICENSE). Ao redistribuir cópias ou partes substanciais, inclua o aviso de copyright e o texto da licença.
+
+**Mantenedor da adaptação** — Cesar Augusto Machado · [GitHub](https://github.com/ocezao) · [LinkedIn](https://www.linkedin.com/in/cesarmachadoia/)
+
+Desenvolvimento assistido por IA. As mudanças desta versão estão descritas acima e registradas nos commits posteriores à base original.
