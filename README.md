@@ -58,7 +58,7 @@ Procure o evento no painel de traces. O teste automatizado verifica o código de
 
 ## Validação e limites
 
-O build da CLI, a verificação dos módulos e os dois testes de privacidade passaram no Windows, incluindo cinco tipos de evento. A suíte completa (`go test ./...` dentro de `cli`) apresentou quatro falhas no pacote de memória relacionadas a permissões Unix, arquivo sem leitura e caminho absoluto. A CI executa essa suíte em Linux. A pilha Docker e o envio real de spans ficaram fora do ensaio local.
+O build da CLI, a verificação dos módulos e os dois testes de privacidade passaram no Windows, incluindo cinco tipos de evento. A suíte completa (`go test ./...` dentro de `cli`) apresentou quatro falhas no pacote de memória relacionadas a permissões Unix, arquivo sem leitura e caminho absoluto. A [execução em Linux](https://github.com/ocezao/observabilidade-de-agentes/actions/runs/49118796143) passou em todos os pacotes, incluindo o de memória, e validou o build da CLI e a configuração do Compose. A pilha Docker e o envio real de spans ficaram fora do ensaio local.
 
 A proteção cobre o caminho de hooks da CLI. IDs de correlação, nome do modelo e da ferramenta ainda podem identificar atividade. Revise esses campos e as políticas de retenção antes de usar dados reais. Fontes que enviam OTLP diretamente ao Collector precisam de controles próprios. Um arquivo de configuração existente pode definir `CURSOR_OTEL_MASK_PROMPTS=false` e reativar a coleta bruta.
 
