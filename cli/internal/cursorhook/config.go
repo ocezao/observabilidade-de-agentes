@@ -93,7 +93,14 @@ func asBool(v interface{}, def bool) bool {
 	case bool:
 		return t
 	case string:
-		return strings.EqualFold(t, "true")
+		switch {
+		case strings.EqualFold(t, "true"):
+			return true
+		case strings.EqualFold(t, "false"):
+			return false
+		default:
+			return def
+		}
 	default:
 		return def
 	}
