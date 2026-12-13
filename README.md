@@ -1,6 +1,18 @@
 # Observabilidade de agentes
 
-Uma chamada de ferramenta pode falhar e ainda deixar um rastro útil para diagnóstico sem gravar a pergunta do usuário, os parâmetros da ferramenta ou a mensagem de erro integral. Este projeto instrumenta eventos de agentes de programação e reúne telemetria em uma pilha local.
+[![Validação em main](https://github.com/ocezao/observabilidade-de-agentes/actions/workflows/validacao.yml/badge.svg?branch=main)](https://github.com/ocezao/observabilidade-de-agentes/actions/workflows/validacao.yml)
+
+Uma equipe precisa saber qual ferramenta falhou sem guardar a conversa do usuário. Este projeto instrumenta agentes em Go e envia traces via OpenTelemetry para uma pilha local de diagnóstico.
+
+[Proteção dos eventos](https://github.com/ocezao/observabilidade-de-agentes/commit/289d570b1cefbf761122da5e5b85244631802f85) · [Exportação OTLP](https://github.com/ocezao/observabilidade-de-agentes/commit/0e84dfaecfa87e1ff017801b645663f1158cf486) · [Testes](cli/internal/cursorhook/privacy_export_test.go) · [Execução de referência](https://github.com/ocezao/observabilidade-de-agentes/actions/runs/49120766947)
+
+## O que chega ao coletor depois de uma falha
+
+A pilha de métricas, armazenamento e painéis vem do projeto original. A adaptação intervém antes de construir os atributos do span. Uma máscara aplicada apenas no painel deixaria o texto disponível no armazenamento.
+
+O [ensaio de exportação](cli/internal/cursorhook/privacy_export_test.go) aciona o hook com três marcadores sintéticos, recebe o POST em um servidor HTTP temporário e decodifica o Protobuf. O teste exige que o nome da ferramenta `consulta` e o estado de erro cheguem ao receptor. A presença de qualquer marcador no corpo da requisição reprova o teste.
+
+Depois de baixar os módulos, execute em `cli/` o comando `go test -v -count=1 ./internal/cursorhook -run 'TestPrivateFailureOverOTLP|TestMaskRequiresExplicitOptOut'`. O segundo caso verifica sete valores de configuração, incluindo uma grafia incorreta de `false`.
 
 ## Arquitetura
 
@@ -25,7 +37,7 @@ flowchart LR
 
 ## Instalação e uso
 
-Use Go 1.25 ou superior. Execute na raiz do repositório, em um terminal POSIX.
+Use Go 1.25 ou superior e um terminal POSIX.
 
 ```sh
 git clone https://github.com/ocezao/observabilidade-de-agentes.git
@@ -58,7 +70,9 @@ Procure o evento no painel de traces. O teste automatizado verifica o código de
 
 ## Validação e limites
 
-O build da CLI, a verificação dos módulos e os dois testes de privacidade passaram no Windows, incluindo cinco tipos de evento. A suíte completa (`go test ./...` dentro de `cli`) apresentou quatro falhas no pacote de memória relacionadas a permissões Unix, arquivo sem leitura e caminho absoluto. A [execução em Linux](https://github.com/ocezao/observabilidade-de-agentes/actions/runs/49118796143) passou em todos os pacotes, incluindo o de memória, e validou o build da CLI e a configuração do Compose. A pilha Docker e o envio real de spans ficaram fora do ensaio local.
+A [validação em Linux](https://github.com/ocezao/observabilidade-de-agentes/actions/runs/49120766947) executou `go test ./...`, compilou a CLI e validou o Compose. O teste do hook enviou um span por HTTP para um receptor temporário. A persistência no ClickHouse e a visualização integrada no Grafana ainda precisam de validação.
+
+Em teste anterior no Windows, quatro casos do pacote de memória falharam por diferenças de permissões e caminhos. A verificação completa desta revisão foi feita em Linux.
 
 A proteção cobre o caminho de hooks da CLI. IDs de correlação, nome do modelo e da ferramenta ainda podem identificar atividade. Revise esses campos e as políticas de retenção antes de usar dados reais. Fontes que enviam OTLP diretamente ao Collector precisam de controles próprios. Um arquivo de configuração existente pode definir `CURSOR_OTEL_MASK_PROMPTS=false` e reativar a coleta bruta.
 
